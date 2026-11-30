@@ -1,0 +1,42 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quản lý sản phẩm</title>
+<style>body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem}
+input,select,button{padding:.45rem;margin:.2rem}button{cursor:pointer}table{width:100%;border-collapse:collapse}
+td,th{border-bottom:1px solid #ddd;padding:.4rem;text-align:left}.err{color:#b91c1c}.box{border:1px solid #ddd;padding:1rem;border-radius:8px;margin:1rem 0}</style></head><body>
+<h2>Quản lý sản phẩm</h2><p id="msg" class="err"></p>
+<div id="auth" class="box"><input id="u" placeholder="Tên đăng nhập" maxlength="50"><input id="p" type="password" placeholder="Mật khẩu (>= 8 ký tự)" maxlength="72">
+<button onclick="auth('login')">Đăng nhập</button><button onclick="auth('register')">Đăng ký</button></div>
+<div id="main" hidden>
+<p>Xin chào <b id="who"></b> (<span id="role"></span>) <button onclick="logout()">Đăng xuất</button></p>
+<div id="catbox" class="box" hidden><b>Danh mục (admin)</b><br><input id="cn" placeholder="Tên danh mục" maxlength="80"><button onclick="addCat()">Thêm</button><span id="catlist"></span></div>
+<div class="box"><b id="ft">Thêm sản phẩm</b><br><input id="pn" placeholder="Tên" maxlength="120"><input id="pp" type="number" min="0" placeholder="Giá"><select id="pc"></select>
+<button onclick="saveProd()">Lưu</button><button onclick="resetForm()">Hủy</button></div>
+<input id="q" placeholder="Tìm kiếm..." oninput="page=1;load()"><table><thead><tr><th>Tên</th><th>Giá</th><th>Danh mục</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+<button onclick="page>1&&(page--,load())">‹</button> Trang <span id="pg">1</span> <button onclick="next()">›</button></div>
+<script>
+const API=location.hostname.startsWith("app.")?location.origin.replace("//app.","//api."):"http://127.0.0.1:8000";
+let T=localStorage.t,ROLE=localStorage.r,page=1,total=0,editId=null,SIZE=5;
+const $=i=>document.getElementById(i),msg=t=>$("msg").textContent=t||"";
+async function call(path,method="GET",body){const r=await fetch(API+path,{method,headers:{"Content-Type":"application/json",...(T?{Authorization:"Bearer "+T}:{})},body:body?JSON.stringify(body):undefined});
+ const d=await r.json().catch(()=>({}));if(!r.ok){if(r.status==401&&T)logout();throw new Error(typeof d.detail=="string"?d.detail:"Dữ liệu không hợp lệ")}return d}
+function td(t){const e=document.createElement("td");e.textContent=t;return e}
+async function auth(a){msg();const u=$("u").value.trim(),p=$("p").value;
+ if(!/^[A-Za-z0-9_]{3,50}$/.test(u))return msg("Tên: 3-50 ký tự chữ/số/_");if(p.length<8)return msg("Mật khẩu >= 8 ký tự");
+ try{if(a=="register"){await call("/register","POST",{username:u,password:p});msg("Đăng ký xong, hãy đăng nhập")}
+ else{const d=await call("/login","POST",{username:u,password:p});T=d.token;ROLE=d.role;localStorage.t=T;localStorage.r=ROLE;localStorage.n=d.username;show()}}catch(e){msg(e.message)}}
+function logout(){localStorage.clear();T=ROLE=null;show()}
+async function show(){$("auth").hidden=!!T;$("main").hidden=!T;if(!T)return;$("who").textContent=localStorage.n;$("role").textContent=ROLE;$("catbox").hidden=ROLE!="admin";await loadCats();load()}
+async function loadCats(){const c=await call("/categories");$("pc").replaceChildren(...c.map(x=>new Option(x.name,x.id)));
+ const l=$("catlist");l.replaceChildren();if(ROLE=="admin")c.forEach(x=>{const b=document.createElement("button");b.textContent=x.name+" ✕";b.onclick=async()=>{try{await call("/categories/"+x.id,"DELETE");loadCats()}catch(e){msg(e.message)}};l.append(b)})}
+async function addCat(){const n=$("cn").value.trim();if(!n)return msg("Nhập tên danh mục");try{await call("/categories","POST",{name:n});$("cn").value="";loadCats()}catch(e){msg(e.message)}}
+async function load(){try{const d=await call(`/products?q=${encodeURIComponent($("q").value)}&page=${page}&size=${SIZE}`);total=d.total;$("pg").textContent=page;
+ $("rows").replaceChildren(...d.items.map(p=>{const tr=document.createElement("tr");tr.append(td(p.name),td(p.price),td(p.category));const a=td("");
+ const e=document.createElement("button");e.textContent="Sửa";e.onclick=()=>{editId=p.id;$("pn").value=p.name;$("pp").value=p.price;$("pc").value=p.category_id;$("ft").textContent="Sửa sản phẩm"};
+ const x=document.createElement("button");x.textContent="Xóa";x.onclick=async()=>{if(confirm("Xóa?"))try{await call("/products/"+p.id,"DELETE");load()}catch(er){msg(er.message)}};a.append(e,x);tr.append(a);return tr}))}catch(e){msg(e.message)}}
+function next(){if(page*SIZE<total){page++;load()}}
+function resetForm(){editId=null;$("pn").value=$("pp").value="";$("ft").textContent="Thêm sản phẩm"}
+async function saveProd(){msg();const n=$("pn").value.trim(),pr=parseFloat($("pp").value),c=parseInt($("pc").value);
+ if(!n)return msg("Nhập tên");if(!(pr>=0))return msg("Giá phải >= 0");if(!c)return msg("Cần có danh mục (nhờ admin tạo)");
+ try{await call(editId?"/products/"+editId:"/products",editId?"PUT":"POST",{name:n,price:pr,category_id:c});resetForm();load()}catch(e){msg(e.message)}}
+show();
+</script></body></html>

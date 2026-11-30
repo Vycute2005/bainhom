@@ -1,0 +1,14 @@
+name: deploy
+on:
+  push:
+    branches: [main]
+jobs:
+  deploy:
+    runs-on: self-hosted    # runner cài trên VM web
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          rsync -a --delete --exclude .env --exclude venv backend/ /opt/app/backend/
+          rsync -a --delete frontend/ /var/www/app/
+          /opt/app/backend/venv/bin/pip install -q -r /opt/app/backend/requirements.txt
+          sudo systemctl restart webapp-api
