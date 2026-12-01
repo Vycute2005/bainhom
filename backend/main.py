@@ -5,7 +5,7 @@ from fastapi import FastAPI, Depends, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, text, or_, Column, Integer, String, Float, Boolean, ForeignKey
+from sqlalchemy import create_engine, text, Column, Integer, String, Float, Boolean, ForeignKey
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 
 load_dotenv()
@@ -124,39 +124,34 @@ def cat_del(cid: int, _: User = Depends(admin), s: Session = Depends(db)):
     if s.query(Product).filter_by(category_id=cid).count(): raise HTTPException(400, "Danh mục còn sản phẩm")
     s.delete(c); s.commit(); return {"ok": True}
 
-# ---- Sản phẩm: admin thấy/sửa tất cả; user chỉ thấy sản phẩm được cho phép + của mình, chỉ sửa của mình
+# ---- Sản phẩm: admin xem/thêm/sửa/xóa tất cả; user chỉ XEM sản phẩm được admin cho phép
 @app.get("/products")
 def prods(q: str = "", page: int = Query(1, ge=1), size: int = Query(5, ge=1, le=50),
           u: User = Depends(me), s: Session = Depends(db)):
     qs = s.query(Product, Category.name).join(Category).filter(Product.name.ilike(f"%{q}%"))
     if u.role != "admin":
-        qs = qs.filter(or_(Product.visible.is_(True), Product.owner_id == u.id))
+        qs = qs.filter(Product.visible.is_(True))
     total = qs.count()
     rows = qs.order_by(Product.id.desc()).offset((page - 1) * size).limit(size).all()
     return {"total": total, "items": [{"id": p.id, "name": p.name, "price": p.price, "category": cn,
             "category_id": p.category_id, "owner_id": p.owner_id, "visible": bool(p.visible)} for p, cn in rows]}
 
-def own(pid, u, s):
-    p = s.get(Product, pid)
-    if not p: raise HTTPException(404)
-    if u.role != "admin" and p.owner_id != u.id: raise HTTPException(403, "Không phải sản phẩm của bạn")
-    return p
-
 @app.post("/products", status_code=201)
-def prod_add(d: ProdIn, u: User = Depends(me), s: Session = Depends(db)):
+def prod_add(d: ProdIn, u: User = Depends(admin), s: Session = Depends(db)):
     if not s.get(Category, d.category_id): raise HTTPException(400, "Danh mục không tồn tại")
-    p = Product(name=d.name, price=d.price, category_id=d.category_id, owner_id=u.id,
-                visible=d.visible if u.role == "admin" else False)
+    p = Product(name=d.name, price=d.price, category_id=d.category_id, owner_id=u.id, visible=d.visible)
     s.add(p); s.commit(); return {"id": p.id}
 
 @app.put("/products/{pid}")
-def prod_edit(pid: int, d: ProdIn, u: User = Depends(me), s: Session = Depends(db)):
-    p = own(pid, u, s)
+def prod_edit(pid: int, d: ProdIn, _: User = Depends(admin), s: Session = Depends(db)):
+    p = s.get(Product, pid)
+    if not p: raise HTTPException(404)
     if not s.get(Category, d.category_id): raise HTTPException(400, "Danh mục không tồn tại")
-    p.name, p.price, p.category_id = d.name, d.price, d.category_id
-    if u.role == "admin": p.visible = d.visible
+    p.name, p.price, p.category_id, p.visible = d.name, d.price, d.category_id, d.visible
     s.commit(); return {"ok": True}
 
 @app.delete("/products/{pid}")
-def prod_del(pid: int, u: User = Depends(me), s: Session = Depends(db)):
-    s.delete(own(pid, u, s)); s.commit(); return {"ok": True}
+def prod_del(pid: int, _: User = Depends(admin), s: Session = Depends(db)):
+    p = s.get(Product, pid)
+    if not p: raise HTTPException(404)
+    s.delete(p); s.commit(); return {"ok": True}

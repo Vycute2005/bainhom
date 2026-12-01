@@ -11,7 +11,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}.primary{background:#2563eb;color:#ff
 <div id="main" hidden>
 <p>Xin chào <b id="who"></b> (<span id="role"></span>) <button onclick="logout()">Đăng xuất</button></p>
 <div id="catbox" class="box" hidden><b>Danh mục (admin)</b><br><input id="cn" placeholder="Tên danh mục" maxlength="80"><button onclick="addCat()">Thêm</button><span id="catlist"></span></div>
-<button class="primary" onclick="openForm()">+ Thêm sản phẩm</button>
+<button class="primary" id="addbtn" onclick="openForm()" hidden>+ Thêm sản phẩm</button>
 <input id="q" placeholder="Tìm kiếm..." oninput="page=1;load()">
 <table><thead><tr><th>Tên</th><th>Giá</th><th>Danh mục</th><th id="vh" hidden>User xem</th><th></th></tr></thead><tbody id="rows"></tbody></table>
 <button onclick="page>1&&(page--,load())">‹</button> Trang <span id="pg">1</span> <button onclick="next()">›</button></div>
@@ -36,14 +36,16 @@ async function auth(a){msg();const u=$("u").value.trim(),p=$("p").value;
  else{const d=await call("/login","POST",{username:u,password:p});T=d.token;ROLE=d.role;MYID=d.id;localStorage.t=T;localStorage.r=ROLE;localStorage.i=MYID;localStorage.n=d.username;show()}}catch(e){msg(e.message)}}
 function logout(){localStorage.clear();T=ROLE=null;show()}
 async function show(){$("auth").hidden=!!T;$("main").hidden=!T;if(!T)return;$("who").textContent=localStorage.n;$("role").textContent=ROLE;
- $("catbox").hidden=ROLE!="admin";$("vh").hidden=ROLE!="admin";$("visrow").hidden=ROLE!="admin";await loadCats();load()}
+ const isAdmin=ROLE=="admin";
+ $("catbox").hidden=!isAdmin;$("vh").hidden=!isAdmin;$("visrow").hidden=!isAdmin;$("addbtn").hidden=!isAdmin;
+ await loadCats();load()}
 async function loadCats(){const c=await call("/categories");$("pc").replaceChildren(...c.map(x=>new Option(x.name,x.id)));
  const l=$("catlist");l.replaceChildren();if(ROLE=="admin")c.forEach(x=>{const b=document.createElement("button");b.textContent=x.name+" ✕";b.onclick=async()=>{try{await call("/categories/"+x.id,"DELETE");loadCats()}catch(e){msg(e.message)}};l.append(b)})}
 async function addCat(){const n=$("cn").value.trim();if(!n)return msg("Nhập tên danh mục");try{await call("/categories","POST",{name:n});$("cn").value="";loadCats()}catch(e){msg(e.message)}}
 async function load(){try{const d=await call(`/products?q=${encodeURIComponent($("q").value)}&page=${page}&size=${SIZE}`);total=d.total;$("pg").textContent=page;
  $("rows").replaceChildren(...d.items.map(p=>{const tr=document.createElement("tr");tr.append(td(p.name),td(p.price),td(p.category));
  if(ROLE=="admin")tr.append(td(p.visible?"✔":"—"));const a=td("");
- if(ROLE=="admin"||p.owner_id==MYID){const e=document.createElement("button");e.textContent="Sửa";e.onclick=()=>openForm(p);
+ if(ROLE=="admin"){const e=document.createElement("button");e.textContent="Sửa";e.onclick=()=>openForm(p);
   const x=document.createElement("button");x.textContent="Xóa";x.onclick=async()=>{if(confirm("Xóa?"))try{await call("/products/"+p.id,"DELETE");load()}catch(er){msg(er.message)}};a.append(e,x)}
  tr.append(a);return tr}))}catch(e){msg(e.message)}}
 function next(){if(page*SIZE<total){page++;load()}}
